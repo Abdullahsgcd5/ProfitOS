@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient';
+import { auditService } from './auditService';
 
 export const userService = {
     async getUsers(businessId) {
@@ -57,15 +58,30 @@ export const userService = {
         }
 
         if (error) throw error;
+
+        await auditService.logAction({
+            business_id: businessId,
+            action_type: 'USER_CREATE',
+            entity_type: 'User',
+            entity_id: data.id,
+            new_data: { full_name: data.full_name, email: data.email, role: data.role }
+        });
+
         return data;
     },
 
     async updateUser(id, updates) {
+        // Build a clean update payload — only send fields the DB accepts
         const dbUpdates = {
-            ...updates,
-            full_name: updates.name
+            full_name: updates.name || updates.full_name,
+            email: updates.email,
+            role: updates.role,
+            status: updates.status,
+            permissions: updates.permissions
         };
-        if (updates.name) delete dbUpdates.name;
+
+        // Remove undefined keys
+        Object.keys(dbUpdates).forEach(k => dbUpdates[k] === undefined && delete dbUpdates[k]);
 
         let { data, error } = await supabase
             .from('users')
@@ -92,15 +108,37 @@ export const userService = {
         }
 
         if (error) throw error;
+
+        await auditService.logAction({
+            business_id: data.business_id,
+            action_type: 'USER_UPDATE',
+            entity_type: 'User',
+            entity_id: id,
+            new_data: { full_name: data.full_name, role: data.role, status: data.status }
+        });
+
         return data;
     },
 
     async deleteUser(id) {
+        // Fetch for logging
+        const { data: oldData } = await supabase.from('users').select('*').eq('id', id).single();
+
         const { error } = await supabase
             .from('users')
             .delete()
             .eq('id', id);
         if (error) throw error;
+
+        if (oldData) {
+            await auditService.logAction({
+                business_id: oldData.business_id,
+                action_type: 'USER_DELETE',
+                entity_type: 'User',
+                entity_id: id,
+                old_data: { full_name: oldData.full_name, email: oldData.email }
+            });
+        }
         return true;
     }
 };

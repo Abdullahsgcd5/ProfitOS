@@ -11,6 +11,14 @@ import Loans from './pages/Loans';
 import UserAdmin from './pages/UserAdmin';
 import Settings from './pages/Settings';
 import PDFReports from './pages/PDFReports';
+import Suppliers from './pages/Suppliers';
+import PurchaseOrders from './pages/PurchaseOrders';
+import Attendance from './pages/Attendance';
+import Payroll from './pages/Payroll';
+import AuditLogs from './pages/AuditLogs';
+import DataWizard from './pages/DataWizard';
+import Collaboration from './pages/Collaboration';
+import Subscription from './pages/Subscription';
 import Login from './pages/Login';
 import Signup from './pages/Signup';
 import { AuthProvider } from './AuthContext';
@@ -44,6 +52,16 @@ function App() {
                   <Inventory />
                 </ProtectedRoute>
               } />
+              <Route path="suppliers" element={
+                <ProtectedRoute allowedRoles={['owner', 'admin', 'staff']} permissionKey="manage_inventory">
+                  <Suppliers />
+                </ProtectedRoute>
+              } />
+              <Route path="purchase-orders" element={
+                <ProtectedRoute allowedRoles={['owner', 'admin', 'staff']} permissionKey="manage_inventory">
+                  <PurchaseOrders />
+                </ProtectedRoute>
+              } />
               <Route path="customers" element={
                 <ProtectedRoute allowedRoles={['owner', 'admin', 'staff']} permissionKey="manage_sales">
                   <Customers />
@@ -52,6 +70,36 @@ function App() {
               <Route path="sales" element={
                 <ProtectedRoute allowedRoles={['owner', 'admin', 'staff']} permissionKey="view_sales">
                   <Sales />
+                </ProtectedRoute>
+              } />
+              <Route path="attendance" element={
+                <ProtectedRoute allowedRoles={['owner', 'admin', 'staff']} permissionKey="view_dashboard">
+                  <Attendance />
+                </ProtectedRoute>
+              } />
+              <Route path="payroll" element={
+                <ProtectedRoute allowedRoles={['owner', 'admin']} permissionKey="manage_users">
+                  <Payroll />
+                </ProtectedRoute>
+              } />
+              <Route path="audit-logs" element={
+                <ProtectedRoute allowedRoles={['owner', 'admin']} permissionKey="view_audit_logs">
+                  <AuditLogs />
+                </ProtectedRoute>
+              } />
+              <Route path="data-wizard" element={
+                <ProtectedRoute allowedRoles={['owner']} permissionKey="manage_settings">
+                  <DataWizard />
+                </ProtectedRoute>
+              } />
+              <Route path="subscription" element={
+                <ProtectedRoute allowedRoles={['owner', 'admin']} permissionKey="manage_settings">
+                  <Subscription />
+                </ProtectedRoute>
+              } />
+              <Route path="collaboration" element={
+                <ProtectedRoute allowedRoles={['owner', 'admin', 'staff']} permissionKey="view_dashboard">
+                  <Collaboration />
                 </ProtectedRoute>
               } />
               <Route path="reports" element={

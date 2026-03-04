@@ -1,9 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Printer, Download, ArrowLeft } from 'lucide-react';
+import { Printer, Download, ArrowLeft, FileText } from 'lucide-react';
 import { useSettings } from '../SettingsContext';
 import html2pdf from 'html2pdf.js';
 import converter from 'number-to-words';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { Capacitor } from '@capacitor/core';
 
 const formatCurrencyWords = (amount, currencySymbol) => {
     if (amount === undefined || amount === null) return '';
@@ -16,7 +19,7 @@ const formatCurrencyWords = (amount, currencySymbol) => {
     const formatWords = (num) => {
         if (num === 0) return 'Zero';
         let words = converter.toWords(num);
-        words = words.replace(/hundred /g, 'hundred and '); // Add 'and' after hundreds
+        words = words.replace(/hundred /g, 'hundred and ');
         words = words.replace(/,/g, '');
         words = words.replace(/-/g, ' ');
         return words.split(' ').map(w => w.toLowerCase() === 'and' ? 'and' : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
@@ -50,8 +53,9 @@ const PDFReports = () => {
     const { settings } = useSettings();
     const location = useLocation();
     const navigate = useNavigate();
+    const [saving, setSaving] = useState(false);
+    const [printing, setPrinting] = useState(false);
 
-    // Accept state from Sales POS, or fallback to dummy data for preview
     const invoiceData = location.state?.invoiceData || {
         id: '#INV-2026-1042',
         date: '2026-02-27',
@@ -69,188 +73,315 @@ const PDFReports = () => {
         grandTotal: 24500
     };
 
-    const handleSavePDF = () => {
+    const handleSavePDF = async () => {
+        setSaving(true);
         const element = document.getElementById('invoice-print-area');
-        if (!element) return;
+        if (!element) { setSaving(false); return; }
 
+        const fileName = `${invoiceData.id || 'Invoice'}.pdf`;
         const opt = {
-            margin: 0,
-            filename: `${invoiceData.id || 'Invoice'}.pdf`,
+            margin: [0, 0, 0, 0],
+            filename: fileName,
             image: { type: 'jpeg', quality: 0.98 },
-            html2canvas: { scale: 2, useCORS: true },
+            html2canvas: { scale: 2, useCORS: true, windowWidth: 794 },
             jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
         };
 
-        html2pdf().from(element).set(opt).save();
+        try {
+            if (Capacitor.isNativePlatform()) {
+                console.log("Generating Native PDF for:", fileName);
+                // Standard html2pdf worker chain to get base64
+                const pdfBase64 = await html2pdf()
+                    .from(element)
+                    .set(opt)
+                    .output('datauristring')
+                    .then(res => res.split(',')[1]);
+
+                if (!pdfBase64) throw new Error("PDF generation returned empty data");
+
+                const saveRes = await Filesystem.writeFile({
+                    path: fileName,
+                    data: pdfBase64,
+                    directory: Directory.Documents,
+                    recursive: true
+                });
+
+                console.log("PDF saved to:", saveRes.uri);
+
+                await Share.share({
+                    title: 'Share PDF',
+                    text: `Download ${fileName}`,
+                    url: saveRes.uri,
+                    dialogTitle: 'Save or Share PDF'
+                });
+            } else {
+                await html2pdf().from(element).set(opt).save();
+            }
+        } catch (error) {
+            console.error("PDF generation failed:", error);
+            alert(`Save failed: ${error.message || 'Unknown error'}`);
+        }
+
+        setSaving(false);
     };
 
-    const handlePrintA4 = () => {
+    const handlePrintA4 = async () => {
+        setPrinting(true);
         const element = document.getElementById('invoice-print-area');
-        if (!element) return;
+        if (!element) { setPrinting(false); return; }
 
         const opt = {
-            margin: 0,
+            margin: [0, 0, 0, 0],
             filename: `${invoiceData.id || 'Invoice'}.pdf`,
             image: { type: 'jpeg', quality: 0.98 },
-            html2canvas: { scale: 2, useCORS: true },
+            html2canvas: { scale: 2, useCORS: true, windowWidth: 794 },
             jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
         };
-
-        html2pdf().set(opt).from(element).toPdf().get('pdf').then((pdf) => {
+        await html2pdf().set(opt).from(element).toPdf().get('pdf').then((pdf) => {
             pdf.autoPrint();
             window.open(pdf.output('bloburl'), '_blank');
         });
+
+        setPrinting(false);
     };
 
+    // Helper for mobile layout texts
+    const MLab = ({ children }) => <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.4)', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '0.2rem', fontWeight: '800' }}>{children}</div>;
+    const MVal = ({ children, color = '#fff' }) => <div style={{ fontWeight: '800', fontSize: '1.05rem', color }}>{children}</div>;
+
+    const bName = settings?.businessName || 'New Bus Name';
+    const bInitial = bName.charAt(0).toUpperCase();
+
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem', paddingBottom: '2rem', alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', paddingBottom: '3rem', alignItems: 'center', width: '100%', overflowX: 'hidden' }}>
 
-            {/* Top Actions */}
-            <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', width: '100%', maxWidth: '800px', alignItems: 'center' }}>
-                <button className="btn btn-secondary" onClick={() => navigate('/sales')}>
-                    <ArrowLeft size={18} /> Back to Sales
-                </button>
-                <div style={{ display: 'flex', gap: '1rem' }}>
-                    <button className="btn btn-secondary" onClick={handlePrintA4}>
-                        <Printer size={18} /> Print A4
+            {/* ── Premium Action Bar ── */}
+            <div className="no-print" style={{
+                width: '100%',
+                maxWidth: '800px',
+                padding: '1.25rem',
+                background: 'linear-gradient(145deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01))',
+                border: '1px solid rgba(255,255,255,0.05)',
+                borderRadius: '20px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '1.25rem'
+            }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <button onClick={() => navigate(-1)} style={{ padding: '0.6rem', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.08)', background: 'rgba(255,255,255,0.03)', color: '#fff', cursor: 'pointer', display: 'flex' }}>
+                        <ArrowLeft size={18} />
                     </button>
-                    <button className="btn btn-primary" onClick={handleSavePDF}>
-                        <Download size={18} /> Save as PDF
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        <div style={{ width: '38px', height: '38px', borderRadius: '12px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <FileText size={18} color="#a3e635" />
+                        </div>
+                        <div>
+                            <div style={{ fontSize: '1rem', fontWeight: '900', color: '#fff', letterSpacing: '0.5px' }}>{invoiceData.id}</div>
+                            <div style={{ fontSize: '0.7rem', color: 'rgba(255,255,255,0.5)', fontWeight: '500' }}>{invoiceData.date} · {invoiceData.paymentMethod}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                    <button
+                        onClick={handlePrintA4}
+                        disabled={printing}
+                        style={{ flex: 1, padding: '0.8rem', borderRadius: '14px', border: '1px solid rgba(255,255,255,0.1)', background: 'rgba(255,255,255,0.05)', color: '#fff', fontWeight: '700', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', cursor: printing ? 'not-allowed' : 'pointer' }}
+                    >
+                        <Printer size={16} />
+                        {printing ? 'Opening...' : 'Print A4'}
+                    </button>
+                    <button
+                        onClick={handleSavePDF}
+                        disabled={saving}
+                        style={{ flex: 1, padding: '0.8rem', borderRadius: '14px', border: 'none', background: 'linear-gradient(135deg, #a3e635, #4ade80)', color: '#000', fontWeight: '800', fontSize: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', cursor: saving ? 'not-allowed' : 'pointer', boxShadow: '0 4px 14px rgba(163,230,53,0.3)' }}
+                    >
+                        <Download size={16} />
+                        {saving ? 'Saving...' : 'Save PDF'}
                     </button>
                 </div>
             </div>
 
-            {/* A4 Preview Container */}
-            <div
-                id="invoice-print-area"
-                className="print-area"
-                style={{
-                    width: '210mm',         // A4 width
-                    minHeight: '297mm',     // A4 height
-                    backgroundColor: 'white',
-                    boxShadow: '0 0 10px rgba(0,0,0,0.1)',
-                    padding: '20mm',        // Standard A4 margin
-                    color: '#000',          // Print should use black text
-                    fontFamily: "'Inter', sans-serif"
-                }}
-            >
-
-                {/* Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #e5e7eb', paddingBottom: '1.5rem', marginBottom: '2rem' }}>
-                    <div>
-                        {settings.logo ? (
-                            <img src={settings.logo} alt="Business Logo" style={{ maxWidth: '150px', maxHeight: '60px', objectFit: 'contain', marginBottom: '1rem' }} />
-                        ) : (
-                            <div style={{
-                                width: '50px',
-                                height: '50px',
-                                backgroundColor: 'var(--color-primary)',
-                                color: 'white',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontWeight: 'bold',
-                                fontSize: '1.5rem',
-                                borderRadius: '8px',
-                                marginBottom: '1rem'
-                            }}>{settings.businessName.charAt(0)}</div>
-                        )}
-                        <h1 style={{ fontSize: '1.5rem', margin: '0 0 0.25rem 0', color: '#111827' }}>{settings.businessName}</h1>
-                        <p style={{ margin: 0, fontSize: '0.875rem', color: '#4b5563' }}>{settings.address}</p>
-                        <p style={{ margin: 0, fontSize: '0.875rem', color: '#4b5563' }}>Phone: {settings.phone} | NTN: {settings.ntn}</p>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                        <h2 style={{ fontSize: '2rem', margin: '0 0 0.5rem 0', color: '#111827', textTransform: 'uppercase', letterSpacing: '1px' }}>INVOICE</h2>
-                        <p style={{ margin: 0, fontSize: '1rem', fontWeight: '600' }}>#{invoiceData.id}</p>
-                        <p style={{ margin: 0, fontSize: '0.875rem', color: '#4b5563' }}>Date: {invoiceData.date}</p>
-                        <p style={{ margin: 0, fontSize: '0.875rem', color: '#4b5563', marginTop: '0.25rem' }}>Payment: {invoiceData.paymentMethod}</p>
-                    </div>
+            {/* ── Invoice Summary Card (Mobile Friendly) ── */}
+            <div className="no-print" style={{
+                width: '100%',
+                maxWidth: '800px',
+                background: 'linear-gradient(145deg, rgba(255,255,255,0.02), rgba(255,255,255,0.005))',
+                border: '1px solid rgba(255,255,255,0.04)',
+                borderRadius: '20px',
+                padding: '1.5rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '1.25rem'
+            }}>
+                <div>
+                    <MLab>Customer</MLab>
+                    <MVal>{invoiceData.customerName}</MVal>
                 </div>
-
-                {/* Customer Info */}
-                <div style={{ marginBottom: '2rem' }}>
-                    <h3 style={{ fontSize: '1rem', borderBottom: '1px solid #e5e7eb', paddingBottom: '0.5rem', marginBottom: '0.75rem', color: '#111827' }}>BILL TO:</h3>
-                    <p style={{ margin: 0, fontWeight: '600', fontSize: '1.125rem' }}>{invoiceData.customerName}</p>
-                    {invoiceData.address && <p style={{ margin: 0, fontSize: '0.875rem', color: '#4b5563' }}>{invoiceData.address}</p>}
-                    {invoiceData.phone && <p style={{ margin: 0, fontSize: '0.875rem', color: '#4b5563' }}>{invoiceData.phone}</p>}
+                <div>
+                    <MLab>Items</MLab>
+                    <MVal>{invoiceData.items.length} products</MVal>
                 </div>
-
-                {/* Products Table */}
-                <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '2rem', fontSize: '0.875rem' }}>
-                    <thead>
-                        <tr style={{ backgroundColor: '#f9fafb', borderBottom: '2px solid #d1d5db' }}>
-                            <th style={{ padding: '0.75rem', textAlign: 'left', width: '40%' }}>Product</th>
-                            <th style={{ padding: '0.75rem', textAlign: 'center' }}>Qty</th>
-                            <th style={{ padding: '0.75rem', textAlign: 'right' }}>Price (Rs)</th>
-                            <th style={{ padding: '0.75rem', textAlign: 'right' }}>Tax (Rs)</th>
-                            <th style={{ padding: '0.75rem', textAlign: 'right' }}>Amount (Rs)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {invoiceData.items.map((item, idx) => (
-                            <tr key={idx} style={{ borderBottom: '1px solid #e5e7eb' }}>
-                                <td style={{ padding: '0.75rem' }}>
-                                    <p style={{ margin: 0, fontWeight: '600' }}>{item.name}</p>
-                                    <p style={{ margin: 0, fontSize: '0.75rem', color: '#6b7280' }}>SKU: {item.sku || 'N/A'}</p>
-                                </td>
-                                <td style={{ padding: '0.75rem', textAlign: 'center' }}>{item.qty}</td>
-                                <td style={{ padding: '0.75rem', textAlign: 'right' }}>{Number(item.price).toLocaleString()}</td>
-                                <td style={{ padding: '0.75rem', textAlign: 'right' }}>{Number(item.tax || 0).toLocaleString()}</td>
-                                <td style={{ padding: '0.75rem', textAlign: 'right', fontWeight: '500' }}>{((Number(item.price) * Number(item.qty)) + Number(item.tax || 0) - Number(item.discount || 0)).toLocaleString()}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-
-                {/* Summary Area */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3rem', alignItems: 'flex-start' }}>
-
-                    {/* Amount in Words */}
-                    <div style={{ width: '45%', paddingTop: '0.5rem' }}>
-                        <p style={{ margin: 0, color: '#4b5563', fontSize: '0.875rem', marginBottom: '0.25rem' }}>Amount in Words:</p>
-                        <p style={{ margin: 0, fontWeight: '600', fontSize: '0.875rem', color: '#111827' }}>
-                            {formatCurrencyWords(invoiceData.grandTotal, settings.currency.split(' ')[0])}
-                        </p>
-                    </div>
-
-                    <div style={{ width: '45%' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem' }}>
-                            <span style={{ color: '#4b5563' }}>Subtotal</span>
-                            <span>{Number(invoiceData.subtotal).toLocaleString()}</span>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem' }}>
-                            <span style={{ color: '#4b5563' }}>Discount</span>
-                            <span>{Number(invoiceData.discount).toLocaleString()}</span>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem' }}>
-                            <span style={{ color: '#4b5563' }}>Tax</span>
-                            <span>{Number(invoiceData.tax || 0).toLocaleString()}</span>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem 0.5rem', backgroundColor: '#f9fafb', marginTop: '0.5rem', fontWeight: '700', fontSize: '1.25rem' }}>
-                            <span>Net Total</span>
-                            <span>{settings.currency.split(' ')[0]} {Number(invoiceData.grandTotal).toLocaleString()}</span>
-                        </div>
-                    </div>
+                <div>
+                    <MLab>Subtotal</MLab>
+                    <MVal>Rs {Number(invoiceData.subtotal).toLocaleString()}</MVal>
                 </div>
-
-                {/* Footer */}
-                <div style={{ marginTop: 'auto', paddingTop: '2rem', borderTop: '1px solid #e5e7eb', fontSize: '0.875rem' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                        <div style={{ width: '60%', color: '#6b7280' }}>
-                            <p style={{ margin: '0 0 0.5rem 0', fontWeight: '600', color: '#111827' }}>Terms & Conditions</p>
-                            <p style={{ margin: 0 }}>1. Payment is due within 15 days.</p>
-                            <p style={{ margin: 0 }}>2. Goods once sold will not be returned.</p>
-                            <p style={{ margin: '1rem 0 0 0', fontWeight: '700', fontSize: '1rem', color: '#111827' }}>Thank you for your business!</p>
-                        </div>
-                        <div style={{ width: '200px', textAlign: 'center' }}>
-                            <div style={{ borderBottom: '1px solid #111827', height: '40px', marginBottom: '0.5rem' }}></div>
-                            <p style={{ margin: 0, color: '#4b5563', fontWeight: '600' }}>Authorized Signature</p>
-                        </div>
-                    </div>
+                <div>
+                    <MLab>Grand Total</MLab>
+                    <MVal color="#a3e635">Rs {Number(invoiceData.grandTotal).toLocaleString()}</MVal>
                 </div>
-
             </div>
 
+            {/* ── Clean White Paper A4 Preview ── */}
+            <div style={{ width: '100%', overflowX: 'auto', padding: '10px 0', WebkitOverflowScrolling: 'touch' }}>
+                <div
+                    id="invoice-print-area"
+                    className="print-area"
+                    style={{
+                        width: '210mm',
+                        minHeight: '297mm',
+                        backgroundColor: '#ffffff',
+                        color: '#0f172a',
+                        fontFamily: "'Inter', 'Segoe UI', -apple-system, sans-serif",
+                        position: 'relative',
+                        overflow: 'hidden',
+                        margin: '0 auto',
+                        borderRadius: '8px',
+                        boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
+                    }}
+                >
+                    {/* Clean layout, removing top gradient bar for a purer paper look */}
+                    <div style={{ padding: '20mm 20mm 20mm 20mm' }}>
+
+                        {/* Header: Business + Invoice Title */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '10mm', paddingBottom: '8mm', borderBottom: '1px solid #e2e8f0' }}>
+                            {/* Business Info */}
+                            <div>
+                                {settings.logo ? (
+                                    <img src={settings.logo} alt="Business Logo" style={{ maxWidth: '140px', maxHeight: '56px', objectFit: 'contain', marginBottom: '8px' }} />
+                                ) : (
+                                    <div style={{
+                                        width: '48px', height: '48px', background: 'linear-gradient(135deg, #22c55e, #16a34a)',
+                                        color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                        fontWeight: '900', fontSize: '1.4rem', borderRadius: '12px', marginBottom: '10px',
+                                        boxShadow: '0 8px 16px rgba(34,197,94,0.3)'
+                                    }}>{bInitial}</div>
+                                )}
+                                <h1 style={{ fontSize: '1.5rem', margin: '0 0 4px 0', fontWeight: '800', color: '#0f172a', letterSpacing: '-0.5px' }}>{bName}</h1>
+                                <p style={{ margin: '0 0 2px 0', fontSize: '0.85rem', color: '#64748b' }}>{settings.address || 'Mian House Ghang Road Street No.05 Lahore'}</p>
+                                <p style={{ margin: '0 0 2px 0', fontSize: '0.85rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                    <span style={{ color: '#dc2626' }}>📞</span> {settings.phone || '03259878935'} <span style={{ color: '#cbd5e1' }}>|</span> NTN: {settings.ntn || '4321987-6'}
+                                </p>
+                            </div>
+
+                            {/* Invoice Badge */}
+                            <div style={{ textAlign: 'right' }}>
+                                <div style={{
+                                    display: 'inline-block',
+                                    background: '#0f172a',
+                                    color: '#a3e635',
+                                    padding: '10px 24px',
+                                    borderRadius: '12px',
+                                    fontSize: '1.5rem',
+                                    fontWeight: '900',
+                                    letterSpacing: '4px',
+                                    marginBottom: '12px',
+                                    boxShadow: '0 8px 24px rgba(15,23,42,0.1)'
+                                }}>INVOICE</div>
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+                                    <div style={{ fontSize: '1rem', fontWeight: '800', color: '#0f172a' }}>{invoiceData.id}</div>
+                                    <div style={{ fontSize: '0.85rem', color: '#64748b' }}>Date: <strong style={{ color: '#0f172a' }}>{invoiceData.date}</strong></div>
+                                    <div style={{ fontSize: '0.85rem', color: '#64748b' }}>Method: <strong style={{ color: '#0f172a' }}>{invoiceData.paymentMethod}</strong></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Bill To Section */}
+                        <div style={{ marginBottom: '10mm', background: '#f8fafc', borderRadius: '12px', padding: '16px 20px', borderLeft: '6px solid #a3e635' }}>
+                            <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1.5px', color: '#94a3b8', marginBottom: '8px', fontWeight: '800' }}>Bill To</div>
+                            <div style={{ fontWeight: '800', fontSize: '1.25rem', color: '#0f172a' }}>{invoiceData.customerName}</div>
+                            {invoiceData.address && <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '4px' }}>{invoiceData.address}</div>}
+                            {invoiceData.phone && <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                                <span style={{ color: '#dc2626' }}>📞</span> {invoiceData.phone}
+                            </div>}
+                        </div>
+
+                        {/* Products Table */}
+                        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '10mm', fontSize: '0.9rem' }}>
+                            <thead>
+                                <tr style={{ background: '#0f172a', color: '#a3e635' }}>
+                                    <th style={{ padding: '12px 16px', textAlign: 'left', borderRadius: '12px 0 0 12px', fontWeight: '800', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Product</th>
+                                    <th style={{ padding: '12px 16px', textAlign: 'center', fontWeight: '800', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Qty</th>
+                                    <th style={{ padding: '12px 16px', textAlign: 'center', fontWeight: '800', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Price</th>
+                                    <th style={{ padding: '12px 16px', textAlign: 'center', fontWeight: '800', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Tax</th>
+                                    <th style={{ padding: '12px 16px', textAlign: 'right', borderRadius: '0 12px 12px 0', fontWeight: '800', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1px' }}>Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {invoiceData.items.map((item, idx) => (
+                                    <tr key={idx} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                                        <td style={{ padding: '14px 16px' }}>
+                                            <div style={{ fontWeight: '700', color: '#0f172a', fontSize: '0.95rem' }}>{item.name}</div>
+                                            <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '2px' }}>SKU: {item.sku || 'N/A'}</div>
+                                        </td>
+                                        <td style={{ padding: '14px 16px', textAlign: 'center', color: '#475569', fontWeight: '500' }}>{item.qty}</td>
+                                        <td style={{ padding: '14px 16px', textAlign: 'center', color: '#475569', fontWeight: '500' }}>{Number(item.price).toLocaleString()}</td>
+                                        <td style={{ padding: '14px 16px', textAlign: 'center', color: '#475569', fontWeight: '500' }}>{Number(item.tax || 0).toLocaleString()}</td>
+                                        <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: '800', color: '#0f172a', fontSize: '1rem' }}>{((Number(item.price) * Number(item.qty)) + Number(item.tax || 0) - Number(item.discount || 0)).toLocaleString()}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+
+                        {/* Summary: Words + Totals */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10mm', alignItems: 'flex-start', gap: '20mm' }}>
+                            {/* Amount in Words */}
+                            <div style={{ flex: 1, background: '#f8fafc', borderRadius: '12px', padding: '16px 20px' }}>
+                                <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1.5px', color: '#94a3b8', marginBottom: '6px', fontWeight: '800' }}>Amount in Words</div>
+                                <div style={{ fontWeight: '700', fontSize: '0.95rem', color: '#0f172a', lineHeight: '1.5' }}>
+                                    {formatCurrencyWords(invoiceData.grandTotal, (settings.currency || 'Rs').split(' ')[0])}
+                                </div>
+                            </div>
+
+                            {/* Totals Box */}
+                            <div style={{ width: '220px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 4px', borderBottom: '1px solid #f1f5f9', fontSize: '0.9rem' }}>
+                                    <span style={{ color: '#64748b' }}>Subtotal</span>
+                                    <span style={{ fontWeight: '800', color: '#0f172a' }}>{Number(invoiceData.subtotal).toLocaleString()}</span>
+                                </div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 4px', borderBottom: '1px solid #f1f5f9', fontSize: '0.9rem' }}>
+                                    <span style={{ color: '#64748b' }}>Discount</span>
+                                    <span style={{ fontWeight: '800', color: '#dc2626' }}>- {Number(invoiceData.discount).toLocaleString()}</span>
+                                </div>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 4px', borderBottom: '1px solid #e2e8f0', fontSize: '0.9rem' }}>
+                                    <span style={{ color: '#64748b' }}>Tax</span>
+                                    <span style={{ fontWeight: '800', color: '#0f172a' }}>{Number(invoiceData.tax || 0).toLocaleString()}</span>
+                                </div>
+                                <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '12px 16px', marginTop: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span style={{ color: '#64748b', fontSize: '0.85rem', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '1px' }}>Total</span>
+                                    <span style={{ color: '#0f172a', fontWeight: '900', fontSize: '1.25rem' }}>{(settings.currency || 'Rs').split(' ')[0]} {Number(invoiceData.grandTotal).toLocaleString()}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Footer */}
+                        <div style={{ paddingTop: '8mm', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', position: 'absolute', bottom: '20mm', left: '20mm', right: '20mm' }}>
+                            <div style={{ width: '60%' }}>
+                                <div style={{ width: '40px', height: '4px', background: '#a3e635', marginBottom: '12px', borderRadius: '2px' }}></div>
+                                <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1.5px', color: '#94a3b8', marginBottom: '8px', fontWeight: '800' }}>Terms & Conditions</div>
+                                <p style={{ margin: '0 0 4px 0', fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>1. Payment is due within 15 days of invoice date.</p>
+                                <p style={{ margin: '0 0 12px 0', fontSize: '0.8rem', color: '#64748b', fontWeight: '500' }}>2. Goods once sold will not be returned without prior authorization.</p>
+                                <p style={{ margin: 0, fontWeight: '800', fontSize: '0.9rem', color: '#0f172a', whiteSpace: 'pre-line' }}>{settings.pdfFooterMessage || 'Thank you for your business!'}</p>
+                            </div>
+                            <div style={{ width: '160px', textAlign: 'center' }}>
+                                <div style={{ borderBottom: '2px solid #e2e8f0', height: '48px', marginBottom: '8px' }}></div>
+                                <div style={{ fontSize: '0.8rem', color: '#94a3b8', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '1px' }}>Authorized Sign</div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
         </div>
     );
 };

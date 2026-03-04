@@ -1,0 +1,6 @@
+{
+    "appId": "com.profitos.app",
+    "appName": "ProfitOS",
+    "webDir": "dist",
+    "bundledWebRuntime": false
+}

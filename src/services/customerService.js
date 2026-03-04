@@ -1,8 +1,5 @@
-import { createClient } from '@supabase/supabase-js';
-
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl, supabaseAnonKey);
+import { supabase } from '../supabaseClient';
+import { auditService } from './auditService';
 
 export const customerService = {
     async getCustomers(businessId) {
@@ -26,6 +23,15 @@ export const customerService = {
             .single();
 
         if (error) throw error;
+
+        await auditService.logAction({
+            business_id: customer.business_id,
+            action_type: 'CUSTOMER_CREATE',
+            entity_type: 'Customer',
+            entity_id: data.id,
+            new_data: data
+        });
+
         return data;
     },
 
@@ -38,16 +44,38 @@ export const customerService = {
             .single();
 
         if (error) throw error;
+
+        await auditService.logAction({
+            business_id: data.business_id,
+            action_type: 'CUSTOMER_UPDATE',
+            entity_type: 'Customer',
+            entity_id: id,
+            new_data: data
+        });
+
         return data;
     },
 
     async deleteCustomer(id) {
+        // Fetch for logging
+        const { data: oldData } = await supabase.from('customers').select('*').eq('id', id).single();
+
         const { error } = await supabase
             .from('customers')
             .delete()
             .eq('id', id);
 
         if (error) throw error;
+
+        if (oldData) {
+            await auditService.logAction({
+                business_id: oldData.business_id,
+                action_type: 'CUSTOMER_DELETE',
+                entity_type: 'Customer',
+                entity_id: id,
+                old_data: oldData
+            });
+        }
         return true;
     },
 

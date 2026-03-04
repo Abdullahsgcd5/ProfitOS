@@ -1,5 +1,31 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { Capacitor } from '@capacitor/core';
+
+const saveNativePDF = async (doc, fileName) => {
+    try {
+        const pdfBase64 = doc.output('datauristring').split(',')[1];
+        const res = await Filesystem.writeFile({
+            path: fileName,
+            data: pdfBase64,
+            directory: Directory.Documents,
+            recursive: true
+        });
+
+        await Share.share({
+            title: 'Share PDF',
+            text: `Opening ${fileName}`,
+            url: res.uri,
+            dialogTitle: 'Share or Save PDF'
+        });
+    } catch (error) {
+        console.error("Native PDF saving failed", error);
+        // Fallback to standard save for web
+        doc.save(fileName);
+    }
+};
 
 export const pdfService = {
     generateInvoice(invoiceData, businessName = 'ProfitOS Tenant', action = 'save') {
@@ -85,73 +111,215 @@ export const pdfService = {
             doc.autoPrint();
             window.open(doc.output('bloburl'), '_blank');
         } else {
-            doc.save(`${invoiceData.id}.pdf`);
+            const fileName = `${invoiceData.id}.pdf`;
+            if (Capacitor.isNativePlatform()) {
+                saveNativePDF(doc, fileName);
+            } else {
+                doc.save(fileName);
+            }
         }
     },
 
-    generateFinancialReport(reportData, businessName = 'ProfitOS Tenant') {
+    generateFinancialReport(reportData, settings = {}) {
         const doc = new jsPDF();
+        const businessName = settings.businessName || 'ProfitOS Tenant';
 
-        doc.setFontSize(22);
-        doc.setTextColor(16, 185, 129);
-        doc.text(`${businessName} - Financial Report`, 14, 22);
+        // Header Background
+        doc.setFillColor(16, 185, 129);
+        doc.rect(0, 0, 210, 40, 'F');
+
+        if (settings.logo) {
+            try {
+                doc.addImage(settings.logo, 'JPEG', 14, 8, 20, 20);
+            } catch (e) { console.error("Logo error", e); }
+        }
+
+        doc.setFontSize(24);
+        doc.setTextColor(255, 255, 255);
+        doc.setFont(undefined, 'bold');
+        doc.text(businessName, settings.logo ? 40 : 14, 20);
+
+        doc.setFontSize(12);
+        doc.setFont(undefined, 'normal');
+        doc.text('Performance & Financial Analysis Report', settings.logo ? 40 : 14, 28);
 
         doc.setTextColor(50, 50, 50);
-        doc.setFontSize(11);
-        doc.text(`Generated: ${new Date().toLocaleDateString()}`, 14, 32);
+        doc.setFontSize(10);
+        doc.text(`Statement Date: ${new Date().toLocaleDateString()}`, 14, 48);
+        doc.text(`Currency: ${settings.currency || 'PKR (Rs)'}`, 14, 53);
 
-        // Summary section
-        doc.setFontSize(14);
-        doc.setFont(undefined, 'bold');
-        doc.text('Performance Summary', 14, 48);
-
-        doc.setFontSize(11);
-        doc.setFont(undefined, 'normal');
-
-        // Use autoTable for a clean metrics display
+        // Performance Summary Table
         autoTable(doc, {
             body: [
                 ['Total Revenue', `Rs ${reportData.revenue.toLocaleString()}`],
                 ['Cost of Goods Sold (COGS)', `Rs ${(reportData.cogs || 0).toLocaleString()}`],
                 ['Gross Profit', `Rs ${(reportData.grossProfit || 0).toLocaleString()}`],
-                ['Total Expenses', `Rs ${reportData.expenses.toLocaleString()}`],
-                ['Net Profit', `Rs ${reportData.netProfit.toLocaleString()}`]
+                ['Total Operating Expenses', `Rs ${reportData.expenses.toLocaleString()}`],
+                ['Net Profit / Loss', `Rs ${reportData.netProfit.toLocaleString()}`]
             ],
-            startY: 54,
-            theme: 'plain',
-            styles: { fontSize: 11, cellPadding: 4 },
+            startY: 60,
+            theme: 'striped',
+            headStyles: { fillColor: [16, 185, 129] },
+            styles: { fontSize: 11, cellPadding: 6 },
             columnStyles: {
                 1: { fontStyle: 'bold', halign: 'right' }
+            },
+            didParseCell: function (data) {
+                if (data.row.index === 4) {
+                    data.cell.styles.fillColor = reportData.netProfit >= 0 ? [209, 250, 229] : [254, 226, 226];
+                    data.cell.styles.textColor = reportData.netProfit >= 0 ? [5, 150, 105] : [220, 38, 38];
+                }
             }
         });
 
-        // Optional: Add expense breakdown if provided
+        // Expense Breakdown
         if (reportData.expenseBreakdown && reportData.expenseBreakdown.length > 0) {
-            const finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY + 15 : 100;
+            const finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY + 15 : 120;
             doc.setFontSize(14);
             doc.setFont(undefined, 'bold');
-            doc.text('Expense Breakdown', 14, finalY);
+            doc.text('Expense Breakdown by Category', 14, finalY);
 
-            const expenseTableRows = reportData.expenseBreakdown.map(exp => [
+            const expenseTableRows = reportData.expenseBreakdown.filter(e => e.value > 0).map(exp => [
                 exp.name,
-                `Rs ${exp.value.toLocaleString()}`
+                `Rs ${exp.value.toLocaleString()}`,
+                `${((exp.value / (reportData.expenses || 1)) * 100).toFixed(1)}%`
             ]);
 
             autoTable(doc, {
-                head: [['Category', 'Amount']],
+                head: [['Category', 'Amount', 'Weight']],
                 body: expenseTableRows,
                 startY: finalY + 6,
-                theme: 'striped',
-                headStyles: { fillColor: [59, 130, 246] }, // Info Blue
+                theme: 'grid',
+                headStyles: { fillColor: [59, 130, 246] },
                 styles: { fontSize: 10 }
             });
         }
 
         // Footer
-        doc.setTextColor(150, 150, 150);
-        doc.setFontSize(9);
-        doc.text(`Generated by ProfitOS System on ${new Date().toLocaleString()}`, 14, doc.internal.pageSize.height - 10);
+        const pageCount = doc.internal.getNumberOfPages();
+        for (let i = 1; i <= pageCount; i++) {
+            doc.setPage(i);
+            doc.setTextColor(150, 150, 150);
+            doc.setFontSize(9);
+            doc.text(`Authorized Financial Report - Generated via ProfitOS`, 14, doc.internal.pageSize.height - 15);
+            doc.text(`Page ${i} of ${pageCount}`, doc.internal.pageSize.width - 30, doc.internal.pageSize.height - 15);
+            doc.text(settings.pdfFooterMessage || `Thank you for your business!`, 14, doc.internal.pageSize.height - 10);
+        }
 
-        doc.save(`Financial_Report_${new Date().toISOString().split('T')[0]}.pdf`);
+        const fileName = `Financial_Report_${new Date().toISOString().split('T')[0]}.pdf`;
+        if (Capacitor.isNativePlatform()) {
+            saveNativePDF(doc, fileName);
+        } else {
+            doc.save(fileName);
+        }
+    },
+
+    generateLoanSummary(loan, settings = {}) {
+        const doc = new jsPDF();
+        const businessName = settings.businessName || 'ProfitOS Tenant';
+
+        doc.setFontSize(20);
+        doc.setTextColor(59, 130, 246);
+        doc.text('Statement of Loan Account', 14, 22);
+
+        doc.setFontSize(10);
+        doc.setTextColor(100, 100, 100);
+        doc.text(businessName, 14, 30);
+        doc.text(settings.address || '', 14, 35);
+
+        doc.setTextColor(50, 50, 50);
+        doc.setFontSize(11);
+        doc.text(`Date: ${new Date().toLocaleDateString()}`, 150, 30);
+        doc.text(`Party: ${loan.party_name}`, 14, 50);
+        doc.text(`Loan Type: ${loan.type}`, 14, 56);
+        doc.text(`Due Date: ${loan.due_date}`, 14, 62);
+
+        autoTable(doc, {
+            head: [['Description', 'Amount']],
+            body: [
+                ['Total Principal Amount', `Rs ${loan.total_amount.toLocaleString()}`],
+                ['Total Amount Paid/Received', `Rs ${loan.paid_amount.toLocaleString()}`],
+                ['Outstanding Balance', `Rs ${(loan.total_amount - loan.paid_amount).toLocaleString()}`]
+            ],
+            startY: 70,
+            theme: 'grid',
+            headStyles: { fillColor: [59, 130, 246] },
+            columnStyles: { 1: { halign: 'right', fontStyle: 'bold' } }
+        });
+
+        doc.setFontSize(10);
+        doc.text('Status:', 14, doc.lastAutoTable.finalY + 15);
+        doc.setTextColor(loan.status === 'Settled' ? [16, 185, 129] : [245, 158, 11]);
+        doc.text(loan.status.toUpperCase(), 30, doc.lastAutoTable.finalY + 15);
+
+        doc.setTextColor(150, 150, 150);
+        doc.text(`This is a computer-generated statement.`, 14, doc.internal.pageSize.height - 10);
+
+        const fileName = `Loan_Statement_${loan.party_name.replace(/\s+/g, '_')}.pdf`;
+        if (Capacitor.isNativePlatform()) {
+            saveNativePDF(doc, fileName);
+        } else {
+            doc.save(fileName);
+        }
+    },
+
+    generatePaySlip(record, settings = {}) {
+        const doc = new jsPDF();
+        const businessName = settings.businessName || 'ProfitOS Tenant';
+
+        // Header Background
+        doc.setFillColor(59, 130, 246); // Blue theme for Payroll
+        doc.rect(0, 0, 210, 40, 'F');
+
+        doc.setFontSize(24);
+        doc.setTextColor(255, 255, 255);
+        doc.setFont(undefined, 'bold');
+        doc.text(businessName, 14, 20);
+
+        doc.setFontSize(12);
+        doc.setFont(undefined, 'normal');
+        doc.text(`Salary Pay Slip - ${record.month_year}`, 14, 28);
+
+        doc.setTextColor(50, 50, 50);
+        doc.setFontSize(10);
+        doc.text(`Employee: ${record.users?.full_name}`, 14, 50);
+        doc.text(`Email: ${record.users?.email || 'N/A'}`, 14, 55);
+        doc.text(`Payment Date: ${record.paid_at ? new Date(record.paid_at).toLocaleDateString() : 'N/A'}`, 14, 60);
+
+        autoTable(doc, {
+            head: [['Description', 'Earnings', 'Deductions']],
+            body: [
+                ['Basic Salary', `Rs ${record.base_salary.toLocaleString()}`, '-'],
+                ['Bonus / Incentives', `Rs ${record.bonus.toLocaleString()}`, '-'],
+                ['Deductions / Penalties', '-', `Rs ${record.deductions.toLocaleString()}`]
+            ],
+            startY: 70,
+            theme: 'grid',
+            headStyles: { fillColor: [59, 130, 246] },
+            styles: { cellPadding: 5 }
+        });
+
+        const finalY = doc.lastAutoTable.finalY + 10;
+        const netSalary = (record.base_salary + record.bonus) - record.deductions;
+
+        doc.setFontSize(12);
+        doc.setFont(undefined, 'bold');
+        doc.text(`Net Salary Payout:`, 120, finalY);
+        doc.text(`Rs ${netSalary.toLocaleString()}`, 190, finalY, { align: 'right' });
+
+        doc.setFontSize(10);
+        doc.setFont(undefined, 'normal');
+        doc.setTextColor(150, 150, 150);
+        doc.text(`Status: ${record.payment_status}`, 14, finalY + 15);
+
+        doc.text(`This is a system-generated document and does not require a physical signature.`, 14, doc.internal.pageSize.height - 15);
+        doc.text(settings.pdfFooterMessage || `Thank you for your hard work!`, 14, doc.internal.pageSize.height - 10);
+
+        const fileName = `PaySlip_${record.users?.full_name.replace(/\s+/g, '_')}_${record.month_year}.pdf`;
+        if (Capacitor.isNativePlatform()) {
+            saveNativePDF(doc, fileName);
+        } else {
+            doc.save(fileName);
+        }
     }
 };

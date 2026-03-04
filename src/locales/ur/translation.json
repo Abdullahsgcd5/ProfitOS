@@ -1,0 +1,46 @@
+{
+    "sidebar": {
+        "dashboard": "ڈیش بورڈ",
+        "inventory": "انوینٹری",
+        "sales": "فروخت",
+        "customers": "گاہک",
+        "profit_reports": "منافع اور رپورٹس",
+        "expenses": "اخراجات",
+        "loans": "قرضے",
+        "user_admin": "صارفین کا انتظام",
+        "settings": "ترتیبات",
+        "suppliers": "سپلائرز",
+        "purchase_orders": "پرچیز آرڈرز",
+        "attendance": "حاضری",
+        "payroll": "پے رول",
+        "audit_logs": "آڈٹ لاگز",
+        "data_wizard": "ڈیٹا وزرڈ",
+        "subscription_billing": "سبسکرپشن",
+        "collaboration": "ٹیم ہب",
+        "logout": "لاگ آؤٹ"
+    },
+    "navbar": {
+        "overview": "جائزہ",
+        "notifications": "اطلاعات",
+        "low_stock_amount": "کم اسٹاک: {{name}} (باقی {{stock}})",
+        "no_notifications": "کوئی نئی اطلاع نہیں۔",
+        "mark_all_read": "سب کو پڑھا ہوا نشان زد کریں"
+    },
+    "dashboard": {
+        "overview": "ڈیش بورڈ کا جائزہ",
+        "live_data": "کلاؤڈ سے لائیو ڈیٹا",
+        "total_sales": "کل فروخت",
+        "profit": "تخمینہ منافع",
+        "expenses": "اخراجات",
+        "loans": "بقایا قرضے",
+        "monthly_sales": "ماہانہ فروخت کا رجحان",
+        "ai_forecast": "آمدنی کی پیشن گوئی (اگلے 14 دن)",
+        "ai_desc": "AI ماڈل کے ذریعے آپ کی پچھلی فروخت کی بنیاد پر۔",
+        "low_stock_alerts": "کم اسٹاک الرٹس",
+        "all_stocked": "تمام مصنوعات کا اسٹاک کافی ہے۔",
+        "view_all": "سب دیکھیں",
+        "recent_activities": "حالیہ سرگرمیاں",
+        "no_activities": "کوئی حالیہ سرگرمی نہیں۔",
+        "left": "باقی"
+    }
+}

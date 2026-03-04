@@ -1,0 +1,46 @@
+{
+    "sidebar": {
+        "dashboard": "Dashboard",
+        "inventory": "Inventory",
+        "sales": "Sales",
+        "customers": "Customers",
+        "profit_reports": "Profit & Reports",
+        "expenses": "Expenses",
+        "loans": "Loans",
+        "user_admin": "User Admin",
+        "settings": "Settings",
+        "suppliers": "Suppliers",
+        "purchase_orders": "Purchase Orders",
+        "attendance": "Attendance",
+        "payroll": "Payroll",
+        "audit_logs": "Audit Logs",
+        "data_wizard": "Data Wizard",
+        "subscription_billing": "Subscription",
+        "collaboration": "Team Hub",
+        "logout": "Logout"
+    },
+    "navbar": {
+        "overview": "Overview",
+        "notifications": "Notifications",
+        "low_stock_amount": "Low Stock: {{name}} ({{stock}} left)",
+        "no_notifications": "No unwatched notifications.",
+        "mark_all_read": "Mark all read"
+    },
+    "dashboard": {
+        "overview": "Dashboard Overview",
+        "live_data": "Live Data from Secure Cloud",
+        "total_sales": "Total Sales",
+        "profit": "Estimated Profit",
+        "expenses": "Expenses",
+        "loans": "Outstanding Loans",
+        "monthly_sales": "Monthly Sales Trend",
+        "ai_forecast": "AI Revenue Forecast (Next 14 Days)",
+        "ai_desc": "Powered by linear regression models analyzing your historical sales.",
+        "low_stock_alerts": "Low Stock Alerts",
+        "all_stocked": "All products are sufficiently stocked.",
+        "view_all": "View All",
+        "recent_activities": "Recent Activities",
+        "no_activities": "No recent activities.",
+        "left": "left"
+    }
+}

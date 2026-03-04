@@ -1,4 +1,5 @@
 import { supabase } from '../supabaseClient';
+import { auditService } from './auditService';
 
 export const settingsService = {
     // Fetch combined settings (Business + User configs)
@@ -7,7 +8,7 @@ export const settingsService = {
             // 1. Fetch Business Settings
             const { data: businessData, error: bizError } = await supabase
                 .from('businesses')
-                .select('name, address, phone, email, ntn, logo_url, invoice_style, email_low_stock, email_daily_summary, sms_errors, currency')
+                .select('name, address, phone, email, ntn, logo_url, invoice_style, email_low_stock, email_daily_summary, sms_errors, currency, pdf_header, pdf_footer, tax_rate')
                 .eq('id', businessId)
                 .single();
 
@@ -16,7 +17,7 @@ export const settingsService = {
             // 2. Fetch User Personal Settings
             const { data: userData, error: userError } = await supabase
                 .from('users')
-                .select('theme')
+                .select('theme, full_name, email, language')
                 .eq('id', userId)
                 .single();
 
@@ -27,7 +28,7 @@ export const settingsService = {
                 businessName: businessData.name || '',
                 address: businessData.address || '',
                 phone: businessData.phone || '',
-                email: businessData.email || '',
+                businessEmail: businessData.email || '',
                 ntn: businessData.ntn || '',
                 logo: businessData.logo_url || null,
                 invoiceStyle: businessData.invoice_style || 'Modern Clean',
@@ -35,7 +36,13 @@ export const settingsService = {
                 emailDailySummary: businessData.email_daily_summary ?? true,
                 smsErrors: businessData.sms_errors ?? false,
                 currency: businessData.currency || 'PKR (Rs)',
-                theme: userData.theme || 'light'
+                pdfHeaderMessage: businessData.pdf_header || '',
+                pdfFooterMessage: businessData.pdf_footer || '',
+                taxRate: businessData.tax_rate || 0,
+                theme: userData.theme || 'light',
+                userFullName: userData.full_name || '',
+                userEmail: userData.email || '',
+                language: userData.language || 'en'
             };
         } catch (error) {
             console.error('Error fetching settings:', error);
@@ -51,14 +58,17 @@ export const settingsService = {
                 name: newSettings.businessName,
                 address: newSettings.address,
                 phone: newSettings.phone,
-                email: newSettings.email,
+                email: newSettings.businessEmail,
                 ntn: newSettings.ntn,
                 logo_url: newSettings.logo,
                 invoice_style: newSettings.invoiceStyle,
                 email_low_stock: newSettings.emailLowStock,
                 email_daily_summary: newSettings.emailDailySummary,
                 sms_errors: newSettings.smsErrors,
-                currency: newSettings.currency
+                currency: newSettings.currency,
+                pdf_header: newSettings.pdfHeaderMessage,
+                pdf_footer: newSettings.pdfFooterMessage,
+                tax_rate: Number(newSettings.taxRate) || 0
             };
 
             const { error: bizError } = await supabase
@@ -72,7 +82,9 @@ export const settingsService = {
 
             // 2. Update User Personal Settings
             const userPayload = {
-                theme: newSettings.theme
+                theme: newSettings.theme,
+                full_name: newSettings.userFullName,
+                language: newSettings.language
             };
 
             const { error: userError } = await supabase
@@ -81,6 +93,14 @@ export const settingsService = {
                 .eq('id', userId);
 
             if (userError) throw userError;
+
+            await auditService.logAction({
+                business_id: businessId,
+                action_type: 'SETTINGS_UPDATE',
+                entity_type: 'System Settings',
+                entity_id: businessId,
+                new_data: newSettings
+            });
 
             return true;
         } catch (error) {

@@ -11,12 +11,15 @@ const defaultSettings = {
     phone: '',
     email: '',
     ntn: '',
-    theme: 'light',
+    language: 'en',
     invoiceStyle: 'Modern Clean',
     emailLowStock: false,
     emailDailySummary: false,
     smsErrors: false,
-    logo: null
+    logo: null,
+    pdfHeaderMessage: '',
+    pdfFooterMessage: 'Thank you for your business!',
+    taxRate: 0
 };
 
 export const SettingsProvider = ({ children }) => {
@@ -49,10 +52,18 @@ export const SettingsProvider = ({ children }) => {
         fetchSettings();
     }, [user, businessId, userData]);
 
-    // Apply theme
+
     useEffect(() => {
-        document.documentElement.setAttribute('data-theme', settings.theme);
-    }, [settings.theme]);
+        const setLanguage = async () => {
+            const { i18n } = await import('./i18n');
+            if (i18n.language !== settings.language) {
+                i18n.changeLanguage(settings.language);
+            }
+            document.documentElement.dir = i18n.dir(settings.language);
+            document.documentElement.lang = settings.language;
+        };
+        setLanguage();
+    }, [settings.language]);
 
     const updateSettings = async (newSettings) => {
         // Optimistically update UI
@@ -69,22 +80,8 @@ export const SettingsProvider = ({ children }) => {
         }
     };
 
-    const toggleTheme = async () => {
-        const newTheme = settings.theme === 'light' ? 'dark' : 'light';
-        const updated = { ...settings, theme: newTheme };
-        setSettings(updated);
-
-        if (userData && businessId) {
-            try {
-                await settingsService.updateSettings(businessId, userData.id, updated);
-            } catch (error) {
-                console.error("Failed to save theme toggle to DB", error);
-            }
-        }
-    };
-
     return (
-        <SettingsContext.Provider value={{ settings, updateSettings, toggleTheme, loadingSettings }}>
+        <SettingsContext.Provider value={{ settings, updateSettings, loadingSettings }}>
             {children}
         </SettingsContext.Provider>
     );
